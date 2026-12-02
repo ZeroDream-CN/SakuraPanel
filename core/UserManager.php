@@ -7,7 +7,26 @@ class UserManager {
 	
 	public function isLogged()
 	{
-		return (isset($_SESSION['user']) && !empty($_SESSION['user']));
+		if(!isset($_SESSION['user']) || empty($_SESSION['user'])) {
+			return false;
+		}
+		
+		// 每次请求都校验账号状态，避免被封禁的用户继续使用已登录的会话
+		$rs = $this->getInfoByUser($_SESSION['user']);
+		if(!is_array($rs) || Intval($rs['status']) !== 0) {
+			unset($_SESSION['user']);
+			unset($_SESSION['mail']);
+			unset($_SESSION['token']);
+			return false;
+		}
+		
+		return true;
+	}
+	
+	public function isUserActive($username)
+	{
+		$rs = $this->getInfoByUser($username);
+		return (is_array($rs) && Intval($rs['status']) === 0);
 	}
 	
 	public function doLogin($data)
@@ -34,6 +53,10 @@ class UserManager {
 		
 		if(!$this->checkPassword($data['password'], $rs['password'])) {
 			return Array("status" => false, "message" => "用户名或密码错误");
+		}
+		
+		if(Intval($rs['status']) !== 0) {
+			return Array("status" => false, "message" => "该账号已被封禁，如有疑问请联系管理员");
 		}
 		
 		return Array("status" => true, "message" => "登录成功", "username" => $rs['username'], "email" => $rs['email']);
@@ -109,23 +132,49 @@ class UserManager {
 		return Array("status" => true, "message" => "账号注册成功！");
 	}
 	
-	public function resetPass($link)
+	public function verifyFindpassLink($link)
 	{
-		$lk = Database::querySingleLine("findpass", Array("link" => $link));
-		if($lk) {
-			if(time() - $lk['time'] < 3600) {
-				$newpass  = $this->getUserToken($lk['username']);
-				$password = $this->generatePassword($newpass);
-				$token    = substr(md5(sha1(md5($lk['username']) . md5($password) . time() . mt_rand(0, 9999999))), 0, 16);
-				// 更新数据库
-				Database::update("users", Array("password" => $password), Array("username" => $lk['username']));
-				Database::update("tokens", Array("token" => $token), Array("username" => $lk['username']));
-				Database::delete("findpass", Array("link" => $link));
-				return true;
-			}
+		if(!is_string($link) || $link === "") {
 			return false;
 		}
-		return false;
+		
+		$lk = Database::querySingleLine("findpass", Array("link" => $link));
+		if(!is_array($lk)) {
+			return false;
+		}
+		
+		if(time() - Intval($lk['time']) >= 3600) {
+			return false;
+		}
+		
+		return $lk['username'];
+	}
+	
+	public function resetPass($link, $newpass)
+	{
+		$username = $this->verifyFindpassLink($link);
+		if($username === false) {
+			return false;
+		}
+		
+		if(!$this->isUserActive($username)) {
+			return false;
+		}
+		
+		if(!is_string($newpass) || strlen($newpass) < 5) {
+			return false;
+		}
+		
+		// 使用用户自行设置的新密码，不再复用 Token
+		$password = $this->generatePassword($newpass);
+		// 重置密码后同时轮换客户端 Token
+		$token    = bin2hex(random_bytes(8));
+		
+		Database::update("users", Array("password" => $password), Array("username" => $username));
+		Database::update("tokens", Array("token" => $token), Array("username" => $username));
+		Database::delete("findpass", Array("link" => $link));
+		
+		return true;
 	}
 	
 	public function doFindpass($data)
@@ -175,15 +224,25 @@ class UserManager {
 	{
 		global $_config;
 		
-		$type  = SakuraPanel\Utils::isHttps() ? "https" : "http";
-		$token = $this->getUserToken($username);
-		$url   = "{$type}://{$_SERVER['SERVER_NAME']}/?page=findpass&link={$link}";
+		// 优先使用配置中的站点地址，避免使用请求的 Host 头拼接链接
+		$base = trim($_config['site_url'] ?? "");
+		if($base === "") {
+			// 兼容未配置 site_url 的旧安装，仅接受合法主机名，降低 Host 头注入风险
+			$host = $_SERVER['SERVER_NAME'] ?? "";
+			if(!preg_match("/^[A-Za-z0-9]([A-Za-z0-9\-\.]{0,251}[A-Za-z0-9])?$/", $host)) {
+				return false;
+			}
+			$base = (SakuraPanel\Utils::isHttps() ? "https" : "http") . "://" . $host;
+			if(isset($_SERVER['SERVER_PORT']) && !in_array(Intval($_SERVER['SERVER_PORT']), [80, 443])) {
+				$base .= ":" . Intval($_SERVER['SERVER_PORT']);
+			}
+		}
+		$url   = rtrim($base, "/") . "/?page=findpass&link=" . urlencode($link);
 		$temp  = @file_get_contents(ROOT . "/assets/email/findpass.html");
 		
 		$temp  = str_replace("{SITENAME}", $_config['sitename'], $temp);
 		$temp  = str_replace("{SITEDESCRIPTION}", $_config['description'], $temp);
 		$temp  = str_replace("{USERNAME}", $username, $temp);
-		$temp  = str_replace("{TOKEN}", $token, $temp);
 		$temp  = str_replace("{URL}", $url, $temp);
 		
 		$smtp  = new SakuraPanel\Smtp(

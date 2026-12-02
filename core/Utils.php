@@ -3,7 +3,7 @@ namespace SakuraPanel;
 
 class Utils {
 	
-	const PANEL_VERSION = "1.0.2";
+	const PANEL_VERSION = "1.0.3";
 	
 	public static function reCAPTCHA($response)
 	{

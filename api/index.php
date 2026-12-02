@@ -25,6 +25,7 @@ include(ROOT . "/core/ProxyManager.php");
 
 $pm = new ProxyManager();
 $nm = new NodeManager();
+$um = new UserManager();
 
 // 服务端 API 部分
 // 先进行 Frps 鉴权
@@ -52,6 +53,9 @@ if(isset($_GET['apitoken']) || (isset($_GET['action']) && $_GET['action'] == "ge
 					$rs = Database::querySingleLine("tokens", [
 						"token" => $_GET['token']
 					]);
+					if($rs && !$um->isUserActive($rs['username'])) {
+						Utils::sendServerForbidden("Account disabled");
+					}
 					if($rs && $nm->isNodeExist($_GET['node'])) {
 						$rs = $pm->getUserProxiesConfig($rs['username'], $_GET['node']);
 						if(is_string($rs)) {
@@ -78,6 +82,9 @@ if(isset($_GET['apitoken']) || (isset($_GET['action']) && $_GET['action'] == "ge
 					$userToken = Database::escape($_GET['user']);
 					$rs = Database::querySingleLine("tokens", ["token" => $userToken]);
 					if($rs) {
+						if(!$um->isUserActive($rs['username'])) {
+							Utils::sendServerForbidden("Account disabled");
+						}
 						$userName = Database::escape($rs['username']);
 						if(!$nm->isUserHasPermission($userName, $switchNode)) {
 							Utils::sendServerForbidden("You have no permission to connect this server");
@@ -193,6 +200,9 @@ if(isset($_GET['apitoken']) || (isset($_GET['action']) && $_GET['action'] == "ge
 					$userToken = Database::escape($_GET['user']);
 					$rs = Database::querySingleLine("tokens", ["token" => $userToken]);
 					if($rs) {
+						if(!$um->isUserActive($rs['username'])) {
+							Utils::sendServerForbidden("Account disabled");
+						}
 						$username = Database::escape($rs['username']);
 						$ls       = Database::querySingleLine("limits", ["username" => $username]);
 						if($ls) {

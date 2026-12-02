@@ -5,12 +5,16 @@ use SakuraPanel;
 
 global $_config;
 
+$reset_link    = "";
+$reset_invalid = false;
+
 if(isset($_GET['link']) && $_GET['link'] !== "") {
-	$um = new SakuraPanel\UserManager();
-	if($um->resetPass($_GET['link'])) {
-		exit("<script>alert('密码重置成功，请使用新密码登录。');location='?page=login';</script>");
+	$um       = new SakuraPanel\UserManager();
+	$linkUser = $um->verifyFindpassLink($_GET['link']);
+	if($linkUser === false || !$um->isUserActive($linkUser)) {
+		$reset_invalid = true;
 	} else {
-		exit("<script>alert('无效的找回密码链接，请重新获取。');location='?page=login';</script>");
+		$reset_link = htmlspecialchars($_GET['link'], ENT_QUOTES, "UTF-8");
 	}
 }
 ?>
@@ -43,11 +47,25 @@ if(isset($_GET['link']) && $_GET['link'] !== "") {
 										$alertType = $data['status'] ? "success" : "danger";
 										echo '<div class="alert alert-' . $alertType . ' alert-dismissable"><button type="button" class="close" data-dismiss="alert" aria-hidden="true">&times;</button>' . $data['message'] . '</div>';
 									}
+									if($reset_invalid) {
+										echo '<div class="alert alert-danger">无效或已过期的找回密码链接，请重新获取。</div>';
+									}
 									?>
 									<div class="main-box text-left">
 										<h2 class="logo"><?php echo $_config['sitename']; ?></h2>
 										<p><?php echo $_config['description']; ?></p>
 										<hr>
+										<?php if($reset_link !== "") { ?>
+										<form method="POST" action="?action=resetpass&page=findpass">
+											<input type="hidden" name="link" value="<?php echo $reset_link; ?>" />
+											<p><b>新密码</b> <small>至少 5 个字符</small></p>
+											<p><input type="password" class="form-control" name="newpass" /></p>
+											<p><b>确认新密码</b></p>
+											<p><input type="password" class="form-control" name="newpass1" /></p>
+											<p><button type="submit" class="btn btn-primary full-width">重置密码</button></p>
+											<p class='text-center'><a href='?page=login'>返回登录</a></p>
+										</form>
+										<?php } else { ?>
 										<form method="POST" action="?action=findpass&page=findpass">
 											<input type="hidden" id="g-recaptcha-response" name="g-recaptcha-response" />
 											<p><b>账号或邮箱</b></p>
@@ -59,6 +77,7 @@ if(isset($_GET['link']) && $_GET['link'] !== "") {
 											}
 											?>
 										</form>
+										<?php } ?>
 									</div>
 								</center>
 							</td>
@@ -69,7 +88,7 @@ if(isset($_GET['link']) && $_GET['link'] !== "") {
 		</div>
 		<p class="copyright">&copy; <?php echo date("Y") . " {$_config['sitename']}"; ?></p>
 		<?php
-		if($_config['recaptcha']['enable']) {
+		if($_config['recaptcha']['enable'] && $reset_link === "") {
 			echo <<<EOF
 		<script type="text/javascript">
 			window.onload = function() {

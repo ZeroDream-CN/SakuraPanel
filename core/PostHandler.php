@@ -80,10 +80,30 @@ class PostHandler {
 					$data = $um->doFindpass($_POST);
 					$pages->loadPage("findpass", $data);
 					break;
+				case "resetpass":
+					$um = new SakuraPanel\UserManager();
+					if(!isset($_POST['link'], $_POST['newpass'], $_POST['newpass1'])
+						|| !is_string($_POST['link']) || !is_string($_POST['newpass']) || !is_string($_POST['newpass1'])
+						|| $_POST['link'] === "" || $_POST['newpass'] === "" || $_POST['newpass1'] === "") {
+						exit("<script>alert('不完整的信息，请重新填写');location='?page=findpass';</script>");
+					}
+					if($_POST['newpass'] !== $_POST['newpass1']) {
+						exit("<script>alert('两次输入的密码不一致，请重新输入');location='?page=findpass&link=" . urlencode($_POST['link']) . "';</script>");
+					}
+					if(strlen($_POST['newpass']) < 5) {
+						exit("<script>alert('新密码不能少于 5 个字符，请重新输入');location='?page=findpass&link=" . urlencode($_POST['link']) . "';</script>");
+					}
+					if($um->resetPass($_POST['link'], $_POST['newpass'])) {
+						exit("<script>alert('密码重置成功，请使用新密码登录。');location='?page=login';</script>");
+					} else {
+						exit("<script>alert('无效或已过期的找回密码链接，请重新获取。');location='?page=findpass';</script>");
+					}
+					break;
 				case "addproxy":
 					$um = new SakuraPanel\UserManager();
 					$pm = new SakuraPanel\ProxyManager();
 					if($um->isLogged()) {
+						SakuraPanel\Utils::checkCsrf();
 						$result = $pm->checkRules($_POST);
 						if(is_array($result) && isset($result[0])) {
 							if($result[0]) {

@@ -164,6 +164,11 @@ class ProxyManager {
 			return Array(false, "请求不合法，节点不存在");
 		}
 		
+		// 校验当前用户所在的用户组是否有权限使用该节点
+		if(!$nm->isUserHasPermission($_SESSION['user'], $data['node'])) {
+			return Array(false, "请求不合法，您没有使用该节点的权限");
+		}
+		
 		if(!Regex::isProxyName($data['proxy_name'])) {
 			return Array(false, "隧道名称不合法，必须是英文和数字以及下划线组成");
 		}
